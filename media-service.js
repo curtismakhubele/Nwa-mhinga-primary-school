@@ -142,7 +142,15 @@ window.publishMedia = async function() {
     document.getElementById("mediaTitle").value = "";
     document.getElementById("mediaDescription").value = "";
     const picker = document.getElementById("mediaFile"); if (picker) picker.value = "";
-    await refreshPublicMedia(); await refreshAdminMedia(); toast("Published on the login page.");
+    await refreshPublicMedia(); await refreshAdminMedia();
+    let publishNotice = "Published on the login page.";
+    if (type === "Announcement") {
+      const delivery = data.whatsappDelivery?.status;
+      if (delivery === "sent") publishNotice += " Sent to the school WhatsApp group.";
+      else if (delivery === "not_configured") publishNotice += " WhatsApp group delivery is not configured.";
+      else if (delivery === "failed") publishNotice += " WhatsApp delivery failed; the announcement remains published.";
+    }
+    toast(publishNotice);
   } catch (err) { toast(err.message); }
 };
 window.removeMedia = async function(id) {
