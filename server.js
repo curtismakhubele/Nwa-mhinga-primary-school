@@ -37,6 +37,35 @@ app.use(helmet({
 }));
 app.use(express.json({ limit: "10mb" }));
 
+const whatsappApiVersion = /^v\d+\.\d+$/.test(process.env.WHATSAPP_API_VERSION || "") ? process.env.WHATSAPP_API_VERSION : "v27.0";
+async function sendAnnouncementToWhatsAppGroup(item) {
+  if (item.type !== "Announcement" || !item.published) return { status: "not_sent" };
+  const accessToken = process.env.WHATSAPP_ACCESS_TOKEN || "";
+  const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID || "";
+  const groupId = process.env.WHATSAPP_GROUP_ID || "";
+  if (!accessToken || !phoneNumberId || !groupId) return { status: "not_configured" };
+  const body = [item.title, item.description].filter(Boolean).join("\n");
+  if (!body) return { status: "not_sent" };
+  try {
+    const response = await fetch("https://graph.facebook.com/" + whatsappApiVersion + "/" + encodeURIComponent(phoneNumberId) + "/messages", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + accessToken },
+      body: JSON.stringify({ messaging_product: "whatsapp", recipient_type: "group", to: groupId, type: "text", text: { preview_url: false, body } }),
+      signal: AbortSignal.timeout(12000)
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      console.error("WhatsApp group announcement delivery failed with HTTP", response.status);
+      return { status: "failed" };
+    }
+    return { status: "sent", messageId: result.messages?.[0]?.id || null };
+  } catch (error) {
+    console.error("WhatsApp group announcement request failed:", error.message);
+    return { status: "failed" };
+  }
+}
+
+
 function sendError(res, status, message) {
   return res.status(status).json({ error: message });
 }
@@ -266,7 +295,8 @@ app.post("/api/admin/media", requireAdmin, upload.single("file"), async (req, re
     const item = { id, type, title, description, grade, subject, teacher, lessonDate, filename, mimeType: req.file?.mimetype || "", size: req.file?.size || 0, createdAt: new Date().toISOString(), published };
     state.items.unshift(item);
     await saveState();
-    res.status(201).json(safePublicItem(item));
+    const whatsappDelivery = type === "Announcement" && published ? await sendAnnouncementToWhatsAppGroup(item) : { status: "not_sent" };
+    res.status(201).json({ ...safePublicItem(item), whatsappDelivery });
   } catch (err) { next(err); }
 });
 app.delete("/api/admin/media/:id", requireAdmin, async (req, res, next) => {
