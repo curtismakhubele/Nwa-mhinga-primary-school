@@ -27,29 +27,7 @@ This version advances the supplied visual reference into a working responsive pr
 - Responsive mobile layout
 
 ## Demo credentials
-Admin:
-admin@nwamhingap.co.za
-Admin@123
-
-Principal:
-principal@nwamhingap.co.za
-Principal@123
-
-Vice Principal:
-vp@nwamhingap.co.za
-Vice@123
-
-Teacher:
-teacher3@nwamhingap.co.za
-Teacher@123
-
-Parent:
-parent@nwamhingap.co.za
-Parent@123
-
-Learner:
-learner@nwamhingap.co.za
-Learner@123
+Demo accounts and passwords are not included. Configure authorized school accounts and unique secrets on the server; never commit credentials to this repository.
 
 ## Run in Visual Studio Code
 1. Extract the ZIP.
@@ -102,6 +80,12 @@ The repository includes an Express server for shared media/news publishing. On a
 4. Enable build during deployment so App Service installs `package.json` dependencies.
 
 Admins can publish JPG, PNG, WEBP, MP4, WEBM, MP3, M4A, OGG, WAV, and PDF content up to 50 MB. Lessons include grade, subject, teacher, and date fields; media, lessons, news, and announcements appear on the login page. Admin sign-in uses an HTTP-only Secure cookie. Admissions submitted through the hosted form are sent to the server inbox. Learners, assessments, attendance, and generated report records sync to the server when an administrator is signed in.
+
+## South African ID verification
+
+The server provides `POST /api/verify-id`. It requires an authenticated administrator session and explicit consent before processing the ID number, first name, and surname. The endpoint checks the 13-digit format, date of birth, citizenship indicator, and checksum. A format pass means only that the number is structurally plausible; it does not verify a person against the Department of Home Affairs (DHA) or confirm that a person is alive.
+
+External identity verification is available only when the school has an authorized provider and sets `DHA_PROVIDER_URL` and `DHA_PROVIDER_API_KEY` as Azure App Service settings or Key Vault references. The server calls the configured HTTPS provider and interprets its response according to the provider contract. Never put provider keys or bearer secrets in browser code, README files, or source control. The current admissions page’s Verify ID control calls this administrator-protected route, so it is not available to unauthenticated public applicants. Parent account authentication must be added server-side before parent-only verification can be enabled.
 
 F1 is a prototype host only. It is not an Azure Blob Storage account, has no production SLA, and cannot support the 250 TB target. Records and admission document attachments are stored in a JSON file in the app's persistent storage; media files are stored on that same limited host. No separate backup is configured. Parent/learner accounts are not yet authenticated against the server, and the current shared records API is administrator-only. Do not use this build for real learner or guardian information until the school has moved to a managed database and object storage, enabled complete role-based accounts, and reviewed privacy, retention, encryption, and backups.
 
