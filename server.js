@@ -59,6 +59,79 @@ function requireAdmin(req, res, next) {
   if (!currentAdmin(req)) return sendError(res, 401, "Administrator sign-in required.");
   next();
 }
+
+function validateSaIdFormat(value) {
+  const idNumber = String(value || "").trim().replace(/[\s-]+/g, "");
+  if (!/^\d{13}$/.test(idNumber)) return { valid: false, reason: "ID must be exactly 13 digits." };
+  const month = Number(idNumber.slice(2, 4));
+  const day = Number(idNumber.slice(4, 6));
+  const year = Number(idNumber.slice(0, 2));
+  if (month < 1 || month > 12 || ![1900 + year, 2000 + year].some(fullYear => {
+    const date = new Date(Date.UTC(fullYear, month - 1, day));
+    return date.getUTCFullYear() === fullYear && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+  })) return { valid: false, reason: "Invalid date of birth in ID number." };
+  if (!["0", "1"].includes(idNumber[10])) return { valid: false, reason: "Invalid citizenship indicator in ID number." };
+  const digits = idNumber.split("").map(Number);
+  const oddSum = digits.slice(0, 12).filter((_, index) => index % 2 === 0).reduce((sum, digit) => sum + digit, 0);
+  const evenDigits = digits.slice(0, 12).filter((_, index) => index % 2 === 1).join("");
+  const doubledEvenSum = String(Number(evenDigits) * 2).split("").reduce((sum, digit) => sum + Number(digit), 0);
+  if ((10 - ((oddSum + doubledEvenSum) % 10)) % 10 !== digits[12]) return { valid: false, reason: "ID failed checksum validation." };
+  return { valid: true, idNumber };
+}
+
+const idVerificationAttempts = new Map();
+app.post("/api/verify-id", requireAdmin, async (req, res) => {
+  const consent = req.body?.popiaConsent === true;
+  if (!consent) return sendError(res, 400, "Consent is required before verification.");
+  const localCheck = validateSaIdFormat(req.body?.idNumber);
+  if (!localCheck.valid) return res.status(400).json({ verified: false, error: localCheck.reason });
+  const firstName = String(req.body?.firstName || "").trim().slice(0, 100);
+  const lastName = String(req.body?.lastName || "").trim().slice(0, 100);
+  if (!firstName || !lastName) return sendError(res, 400, "Enter the person's first name and surname.");
+
+  const rateKey = cookieValue(req, "nwa_admin_session");
+  const now = Date.now();
+  const recent = (idVerificationAttempts.get(rateKey) || []).filter(time => now - time < 15 * 60 * 1000);
+  if (recent.length >= 5) return sendError(res, 429, "Too many verification attempts. Try again later.");
+  idVerificationAttempts.set(rateKey, [...recent, now]);
+
+  const providerUrl = String(process.env.DHA_PROVIDER_URL || "").trim();
+  const providerApiKey = process.env.DHA_PROVIDER_API_KEY || "";
+  if (!providerUrl || !providerApiKey) return sendError(res, 503, "External identity verification is not configured. The ID passed local format validation only.");
+  let endpoint;
+  try { endpoint = new URL(providerUrl); } catch { return sendError(res, 503, "The identity verification provider URL is invalid."); }
+  if (endpoint.protocol !== "https:") return sendError(res, 503, "The identity verification provider must use HTTPS.");
+
+  try {
+    const providerResponse = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + providerApiKey },
+      body: JSON.stringify({ id_number: localCheck.idNumber, first_name: firstName, last_name: lastName }),
+      signal: AbortSignal.timeout(12000)
+    });
+    if (!providerResponse.ok) {
+      console.error("Identity verification provider returned HTTP", providerResponse.status);
+      return sendError(res, 502, "Verification provider unavailable.");
+    }
+    const dhaResult = await providerResponse.json();
+    const verified = dhaResult?.status === "MATCH" && dhaResult?.alive === true;
+    res.set("Cache-Control", "no-store");
+    return res.json({
+      verified,
+      details: {
+        dob: localCheck.idNumber.slice(0, 6),
+        gender: Number(localCheck.idNumber.slice(6, 10)) >= 5000 ? "Male" : "Female",
+        citizenship: localCheck.idNumber[10] === "0" ? "SA Citizen" : "Permanent Resident",
+        deceasedStatus: dhaResult?.alive === true ? "Alive" : "Not confirmed alive"
+      }
+    });
+  } catch (error) {
+    if (error.name === "TimeoutError" || error.name === "AbortError") return sendError(res, 504, "Verification provider timed out. Try again later.");
+    console.error("Identity verification request failed:", error.message);
+    return sendError(res, 502, "Verification provider unavailable.");
+  }
+});
+
 async function saveState() {
   writeQueue = writeQueue.then(async () => {
     const tmp = statePath + ".tmp";
