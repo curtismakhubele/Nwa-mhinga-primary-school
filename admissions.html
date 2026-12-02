@@ -243,7 +243,7 @@
       <div class="opts"><label><input type="radio" name="Parent gender" value="Male"> Male</label><label><input type="radio" name="Parent gender" value="Female"> Female</label></div></div>
     <div class="c6"><label for="phl">Home language</label><input id="phl" name="Parent home language" type="text"></div>
     <div class="c6"><label for="prace">Race</label><input id="prace" name="Parent race" type="text"></div>
-    <div class="c6"><label for="pid">Identification or passport number</label><input id="pid" name="Parent ID / passport" type="text" maxlength="20" required></div>
+    <div class="c6"><label for="pid">Identification or passport number</label><input id="pid" name="Parent ID / passport" type="text" maxlength="20" required><div class="id-check"><label><input id="idVerifyConsent" type="checkbox"> I consent to sending this ID number and name to the school’s configured identity verification provider.</label><button type="button" class="secondary" id="verifyIdButton">Verify ID</button><span id="idVerifyResult" class="hint" role="status" aria-live="polite"></span></div></div>
     <div class="c6"><span class="lbl">Account payer</span>
       <div class="opts"><label><input type="radio" name="Account payer" value="Yes"> Yes</label><label><input type="radio" name="Account payer" value="No"> No</label></div></div>
     <div class="c12"><label for="pres">Residential street address</label><input id="pres" name="Parent residential address" type="text"></div>
@@ -353,6 +353,23 @@ function saveAll(list){
 /* ---------- helpers ---------- */
 const $ = id => document.getElementById(id);
 const form = $('f');
+
+async function submitIdForVerification(formData){
+  const response=await fetch('/api/verify-id',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({idNumber:formData.idNumber,firstName:formData.firstName,lastName:formData.lastName,popiaConsent:formData.popiaConsent})});
+  const data=await response.json();
+  if(!response.ok)throw new Error(data.error||'ID verification could not be completed.');
+  return data;
+}
+$('verifyIdButton').addEventListener('click',async()=>{
+  const result=$('idVerifyResult'),button=$('verifyIdButton');
+  if(!$('idVerifyConsent').checked){result.textContent='Consent is required before verification.';return}
+  if(!$('pid').value.trim()||!$('pfirst').value.trim()||!$('psur').value.trim()){result.textContent='Enter the parent’s ID, first name and surname first.';return}
+  result.textContent='Checking ID format and configured provider…';button.disabled=true;
+  try{const data=await submitIdForVerification({idNumber:$('pid').value,firstName:$('pfirst').value,lastName:$('psur').value,popiaConsent:$('idVerifyConsent').checked});result.textContent=data.verified?'The configured provider confirmed a match.':'The provider did not confirm a match.'}
+  catch(error){result.textContent=error.message}
+  finally{button.disabled=false}
+});
+
 const DOCS = [
   {key:'certified', label:'Certified copies', hint:'Certified copies of the supporting documents (certified within the last 3 months).'},
   {key:'birth', label:'Birth certificate', hint:'Learner\'s birth certificate.'},
